@@ -5,6 +5,7 @@
 #
 # Usage: ops/run.sh <task> [claude-model]     task = file name in ops/tasks/ without .md
 set -uo pipefail
+export PATH="/opt/codeman-cli/bin:$HOME/.local/bin:$PATH"  # Codeman keeps the agent CLIs here
 cd "$(dirname "$0")/.."
 task="${1:?usage: ops/run.sh <task> [claude-model]}"
 model="${2:-sonnet}"

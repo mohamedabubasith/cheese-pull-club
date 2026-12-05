@@ -4,6 +4,7 @@
 #   bash ~/channels/cheese-pull-club/ops/setup.sh
 # Needs N8N_MCP_URL and N8N_MCP_TOKEN in the container's environment (set in Coolify).
 set -euo pipefail
+export PATH="/opt/codeman-cli/bin:$HOME/.local/bin:$PATH"  # Codeman keeps the agent CLIs here
 cd "$(dirname "$0")/.."
 chmod +x ops/run.sh
 
