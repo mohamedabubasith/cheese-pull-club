@@ -17,11 +17,15 @@ Track subscribers, views per video and watch time every week, and steer toward w
 ## How the channel runs (Dec 2026)
 
 - Abu makes a satisfying AI food clip and sends it to the channel's Telegram bot.
-- n8n "Cheese Pull Club: studio" starts `.github/workflows/crave.yml` in this repo. `crave.py` covers the AI tool's
+- n8n "Cheese Pull Club: studio" downloads the clip with its own Telegram credential, puts it on this repo's
+  `crave-inbox` branch as `<job>.mp4` (the bot token never leaves n8n) and starts `.github/workflows/crave.yml`. `crave.py` covers the AI tool's
   corner logo (ffmpeg delogo) and writes the title, description and tags in the channel's style
-  (`channels/cravelab/style.md`).
+  (`channels/cravelab/style.md`), upscales to full HD and deletes the clip from the inbox.
 - The bot shows Abu the clip; it uploads only when he taps Upload, with YouTube's AI-made flag on and "Made with AI."
   in the description, then starts `posted.yml` to log it in `channels/cravelab/posted.jsonl`.
+- Comments (YouTube): n8n "Other channels comments: fetch new (read-only)" lists new comments; Claude decides and
+  writes rows (channel `cpc`) into the n8n table channel_replies; n8n "Other channels comments: send queued replies"
+  posts them every 2 minutes. Hourly Claude task "Map The News + Cheese Pull Club: reply to comments".
 
 ## Reports
 
