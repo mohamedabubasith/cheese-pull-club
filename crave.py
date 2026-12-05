@@ -102,7 +102,11 @@ def ask(prompt: str, system: str, schema: dict, stage: Path) -> dict:
             data = json.loads(m.group(0)) if m else None
         if isinstance(data, dict):
             return data
-    raise p.StepError("Claude did not answer about the clip")
+    # Claude failed (a usage limit, an outage): the free vision model looks at the same pictures
+    pics = sorted(x for x in stage.iterdir() if x.suffix in (".jpg", ".png"))
+    data, _ = p.opencode_json(system, prompt + "\nThe pictures named above are attached.", schema, "crave", p.FALLBACK_VISION,
+                              cwd=stage, files=pics)
+    return data
 
 
 CHECK_SCHEMA = {

@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 20
     env:
       JOB: ${{ inputs.job_id }}
+      OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}  # optional: the free fallback works without it
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -26,7 +27,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
-          npm install -g @anthropic-ai/claude-code >/dev/null 2>&1
+          npm install -g @anthropic-ai/claude-code opencode-ai@1.19.6 >/dev/null 2>&1
       - name: The clip (from the crave-inbox branch, else from Telegram)
         env:
           GH_TOKEN: ${{ github.token }}
