@@ -21,8 +21,10 @@ Track subscribers, views per video and watch time every week, and steer toward w
   `crave-inbox` branch as `<job>.mp4` (the bot token never leaves n8n) and starts `.github/workflows/crave.yml`. `crave.py` covers the AI tool's
   corner logo (ffmpeg delogo) and writes the title, description and tags in the channel's style
   (`channels/cravelab/style.md`), upscales to full HD and deletes the clip from the inbox.
-- The bot shows Abu the clip; it uploads only when he taps Upload, with YouTube's AI-made flag on and "Made with AI."
-  in the description, then starts `posted.yml` to log it in `channels/cravelab/posted.jsonl`.
+- Claude checks the finished clip (`crave.py` check): ok or minor means post, major means hold back. The bot shows Abu
+  the clip and posts it by itself 15 minutes later when the check passed (config `"upload": true`), unless he taps
+  Drop (state in the n8n table cpc_uploads); Upload posts at once. Posts carry YouTube's AI-made flag and "Made with
+  AI." in the description, then `posted.yml` logs them in `channels/cravelab/posted.jsonl`.
 - Comments (YouTube): n8n "Other channels comments: fetch new (read-only)" lists new comments; Claude decides and
   writes rows (channel `cpc`) into the n8n table channel_replies; n8n "Other channels comments: send queued replies"
   posts them every 2 minutes. Hourly Claude task "Map The News + Cheese Pull Club: reply to comments".

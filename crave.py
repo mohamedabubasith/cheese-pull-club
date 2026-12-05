@@ -1,4 +1,4 @@
-"""Cheese Pull Club (folder channels/cravelab, first called Crave Lab): get a food clip Abu made in an AI video tool ready for YouTube. Nothing here posts.
+"""Cheese Pull Club (folder channels/cravelab, first called Crave Lab): get a food clip Abu made in an AI video tool ready for YouTube. Nothing here posts; n8n does.
 
   python3 crave.py VIDEO JOB_DIR
 
@@ -6,7 +6,8 @@ Claude looks at frames of the clip: where the AI tool's corner logo is, what the
 Cheese Pull Club's style (channels/cravelab/style.md). ffmpeg covers the logo (delogo) and upscales a clip under full HD to 1080 px on its short side
 (lanczos + light sharpen). Writes JOB_DIR/video.mp4 (cleaned),
 JOB_DIR/check.jpg (the logo corner before and after) and JOB_DIR/result.json in the same shape channel.py writes, so
-the n8n bot that uploads Map The News can upload this too. Abu sees the clip and the details, and taps Upload himself.
+the n8n bot can upload it. Claude then checks the finished clip (check): ok or minor posts by itself 15 minutes
+after the bot shows it (unless Abu taps Drop); major is held back.
 """
 from __future__ import annotations
 
@@ -79,10 +80,15 @@ def look(video: Path, stage: Path) -> tuple[dict, dict]:
               "2. food, title, description, tags: as the style guide says.")
     system = ("You prepare short food videos for the YouTube channel Cheese Pull Club. You only look and answer; the clip is "
               "made by an AI video tool and will be labelled as AI-made.\n\nStyle guide:\n" + style)
+    return ask(prompt, system, SCHEMA, stage), {"w": w, "h": h, "d": d}
+
+
+def ask(prompt: str, system: str, schema: dict, stage: Path) -> dict:
+    """Claude reads the pictures in `stage` and answers in JSON matching `schema`."""
     env = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": p.claude_token(), "DISABLE_AUTOUPDATER": "1",
            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CI": "1"}
     cmd = ["claude", "-p", prompt, "--model", p.MODEL, "--system-prompt", system, "--output-format", "json",
-           "--json-schema", json.dumps(SCHEMA), "--allowedTools", "Read", "--disallowedTools", "Bash", "Write", "Edit",
+           "--json-schema", json.dumps(schema), "--allowedTools", "Read", "--disallowedTools", "Bash", "Write", "Edit",
            "WebFetch", "WebSearch", "Agent", "--no-session-persistence", "--strict-mcp-config"]
     for _ in range(2):
         done = subprocess.run(cmd, cwd=stage, env=env, capture_output=True, text=True, timeout=600)
@@ -95,8 +101,44 @@ def look(video: Path, stage: Path) -> tuple[dict, dict]:
             m = re.search(r"\{.*\}", out.get("result") or "", re.S)
             data = json.loads(m.group(0)) if m else None
         if isinstance(data, dict):
-            return data, {"w": w, "h": h, "d": d}
+            return data
     raise p.StepError("Claude did not answer about the clip")
+
+
+CHECK_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["verdict", "summary", "problems"],
+    "properties": {"verdict": {"enum": ["ok", "minor", "major"]}, "summary": {"type": "string"},
+                   "problems": {"type": "array", "items": {"type": "string"}}},
+}
+
+
+def check(job: Path, ans: dict, note: str) -> dict:
+    """Claude, as the channel's owner, decides whether the cleaned clip is fit to post on its own."""
+    video = job / "video.mp4"
+    _, _, d = size(video)
+    with tempfile.TemporaryDirectory(prefix="crave-check-") as tmp:
+        stage = Path(tmp)
+        for i, t in enumerate((0.1, 0.35, 0.6, 0.9)):
+            run("ffmpeg", "-v", "error", "-y", "-ss", f"{d * t:.2f}", "-i", str(video), "-frames:v", "1",
+                "-vf", "scale=540:-2", str(stage / f"frame-{i + 1}.jpg"))
+        if (job / "check.jpg").exists():
+            run("cp", str(job / "check.jpg"), str(stage / "logo-before-after.jpg"))
+        prompt = (f"Read frame-1.jpg to frame-4.jpg (the finished clip at 10, 35, 60 and 90 percent) and "
+                  f"logo-before-after.jpg if it is there (the logo corner before and after cleaning). What was done: {note}.\n"
+                  f"Title: {ans['title']}\nFood: {ans['food']}\n\n"
+                  "verdict: ok = post it; minor = small flaws a viewer would barely notice, still post it; major = do "
+                  "not post (an AI logo or watermark still visible, a smeared or blurred patch where the logo was that "
+                  "draws the eye, broken or melting food or hands that look disturbing, text or faces that look "
+                  "wrong, not food at all, anything unsafe or misleading, or a title that does not match the clip).\n"
+                  "summary: one short line. problems: what is wrong, with the frame number; empty when ok.")
+        system = ("You own the YouTube channel Cheese Pull Club (satisfying AI-made food clips, labelled as AI-made). "
+                  "Decide like an owner who wants viewers to trust the channel. You only look and answer.")
+        try:
+            r = ask(prompt, system, CHECK_SCHEMA, stage)
+        except Exception as e:  # noqa: BLE001 - no verdict: never post on its own
+            return {"verdict": "error", "summary": f"the check could not run: {e}", "problems": []}
+    r["summary"] = (r.get("summary", "").strip() + f" ({note})").strip()
+    return r
 
 
 def upscale(w: int, h: int) -> tuple[str, str]:
@@ -161,8 +203,9 @@ def main(video: Path, job: Path) -> dict:
         desc += "\n\nMade with AI."
     meta = {"title": ans["title"].strip()[:100], "description": desc[:4900], "tags": ans["tags"][:20],
             "category_id": cfg["category_id"], "synthetic": True, "lang": "en"}
-    result = {"channel": "cravelab", "job": job.name, "topic": ans["food"], "meta": meta,
-              "qa": {"verdict": "ok", "summary": note, "problems": []}, "upload": False}
+    qa = check(job, ans, note)
+    result = {"channel": "cravelab", "job": job.name, "topic": ans["food"], "meta": meta, "qa": qa,
+              "upload": bool(cfg.get("upload")) and qa.get("verdict") in ("ok", "minor")}
     (job / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return result
