@@ -25,5 +25,6 @@ the channel's data, its Claude skills and the reports.
 The Telegram bot and the YouTube upload run in n8n ("Cheese Pull Club: studio"): Abu sends a clip, it starts
 `crave.yml` here, and posts by itself 15 minutes after showing it when Claude's check passed.
 
-Secrets used by the Actions: `CLAUDE_CODE_OAUTH_TOKEN`. The clip arrives on the `crave-inbox` branch from n8n, so the
-bot's token stays in n8n (`CRAVE_TELEGRAM_TOKEN` is only an optional fallback).
+Secrets used by the Actions: `CLAUDE_CODE_OAUTH_TOKEN`. Clips up to 20 MB arrive on the `crave-inbox` branch from n8n.
+Bigger clips (up to 2 GB) are fetched from Telegram by `tg_fetch.py` with `TG_API_ID`, `TG_API_HASH` and
+`CRAVE_TELEGRAM_TOKEN`.

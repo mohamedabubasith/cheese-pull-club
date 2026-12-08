@@ -18,7 +18,9 @@ Track subscribers, views per video and watch time every week, and steer toward w
 
 - Abu makes a satisfying AI food clip and sends it to the channel's Telegram bot.
 - n8n "Cheese Pull Club: studio" downloads the clip with its own Telegram credential, puts it on this repo's
-  `crave-inbox` branch as `<job>.mp4` (the bot token never leaves n8n) and starts `.github/workflows/crave.yml`. `crave.py` covers the AI tool's
+  `crave-inbox` branch as `<job>.mp4` and starts `.github/workflows/crave.yml`. Clips over 20 MB (the Bot API
+  limit) skip n8n's download: the Action fetches them by message id with `tg_fetch.py` (secrets TG_API_ID,
+  TG_API_HASH, CRAVE_TELEGRAM_TOKEN; up to 2 GB). `crave.py` covers the AI tool's
   corner logo (ffmpeg delogo) and writes the title, description and tags in the channel's style
   (`channels/cravelab/style.md`), upscales to full HD and deletes the clip from the inbox.
 - Claude checks the finished clip (`crave.py` check): ok or minor means post, major means hold back. The bot shows Abu

@@ -2,13 +2,15 @@ name: crave
 run-name: "crave ${{ inputs.job_id }}"
 # Cheese Pull Club (first called Crave Lab): n8n starts this when Abu sends a food clip to its bot. n8n downloads the clip with its
 # own Telegram credential and puts it on the crave-inbox branch as <job_id>.mp4; this run reads it from there (deleting it
-# after), or from Telegram by its file id when the CRAVE_TELEGRAM_TOKEN secret is set and the inbox has no clip. It covers the AI tool's corner logo and writes the upload
+# after), or from Telegram: by message id with tg_fetch.py for clips over 20 MB (secrets TG_API_ID, TG_API_HASH,
+# CRAVE_TELEGRAM_TOKEN), else by file id when CRAVE_TELEGRAM_TOKEN is set and the inbox has no clip. It covers the AI tool's corner logo and writes the upload
 # details (crave.py). The n8n bot then shows Abu the clip and uploads only when he taps Upload.
 on:
   workflow_dispatch:
     inputs:
       job_id: { description: "job id (names the run and the files)", required: true, type: string }
       file_id: { description: "Telegram file id of the clip Abu sent", required: true, type: string }
+      message_id: { description: "Telegram message id, set for clips over 20 MB (fetched with tg_fetch.py)", required: false, type: string, default: "" }
 permissions:
   contents: write  # to delete the clip from the crave-inbox branch
 jobs:
@@ -34,11 +36,19 @@ jobs:
           REPO: ${{ github.repository }}
           TOKEN: ${{ secrets.CRAVE_TELEGRAM_TOKEN }}
           FILE_ID: ${{ inputs.file_id }}
+          MSG_ID: ${{ inputs.message_id }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
         run: |
           case "$JOB" in *[!A-Za-z0-9_-]*|'') echo "bad job id"; exit 1;; esac
           mkdir -p in
           if gh api "repos/$REPO/contents/$JOB.mp4?ref=crave-inbox" -H "Accept: application/vnd.github.raw" > in/clip.mp4 2>/dev/null && [ -s in/clip.mp4 ]; then
             echo "clip from the crave-inbox branch"
+          elif [ -n "$MSG_ID" ]; then
+            # over 20 MB: the Bot API refuses it, so fetch it over Telegram's client API as the bot
+            case "$MSG_ID" in *[!0-9]*) echo "bad message id"; exit 1;; esac
+            pip install -q telethon cryptg
+            CRAVE_TELEGRAM_TOKEN="$TOKEN" python3 tg_fetch.py "$MSG_ID" in/clip.mp4
           elif [ -n "$TOKEN" ]; then
             path=$(curl -sf --get "https://api.telegram.org/bot$TOKEN/getFile" --data-urlencode "file_id=$FILE_ID" | python3 -c "import json,sys; print(json.load(sys.stdin)['result']['file_path'])")
             curl -sf -o in/clip.mp4 "https://api.telegram.org/file/bot$TOKEN/$path"
