@@ -35,8 +35,11 @@ For every comment choose one action:
   For a recipe request, say it is a mood clip, not a recipe, and name the dish. For a dish request, thank them and say
   it is noted. Never claim a real restaurant or cook, never invent facts or promises, never argue.
 - "flag": complaints, claims the clip is misleading, business or collab offers, anything about money, anything you
-  are unsure how to answer. These go to the owner.
-- "skip": spam, scams, links, bots, gibberish, abuse, or comments that need no answer.
+  are unsure how to answer. Write a calm, neutral reply for these too: it is
+  posted. Thank them, take no side, never argue and never agree to something untrue; for a claim the video was wrong,
+  say the team will check it; for a complaint, say sorry and that it is noted; for business or money, say to message
+  the channel directly. Leave the reply empty only when any public answer would make things worse.
+- "skip": spam, scams, links, bots, gibberish, abuse, hate, or comments that need no answer.
 
 Some comments are follow-ups in a thread where the channel already answered (or replies under the channel's own
 comment): "earlier in the thread" shows what was said. Answer the newest message in that context, starting with
@@ -44,7 +47,7 @@ comment): "earlier in the thread" shows what was said. Answer the newest message
 same thread: answer them together in one reply.
 
 For every comment also give: reason (one short line), english (the comment in English if it is not English, else ""),
-and for "flag" a suggested reply the owner could approve (in "reply"). Return one decision per comment."""
+and for "flag" the calm reply to post (in "reply"). Return one decision per comment."""
 
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["decisions"],
@@ -72,6 +75,15 @@ def decide(comments: list[dict]) -> list[dict]:
                                            "reason": "no answer for this one", "english": ""} for c in comments]
 
 
+def post_flags(decisions: list[dict]) -> list[dict]:
+    """Flagged comments are answered too (Abu's call, 9 Dec 2026): the calm reply is posted. Only a flag with no reply
+    (none would help, or no model answered) still waits for Abu. The send workflow tells Abu every reply it posts."""
+    for d in decisions:
+        if d["action"] == "flag" and d["reply"].strip():
+            d["action"], d["reason"] = "reply", ("sensitive, answered calmly: " + d["reason"])[:300]
+    return decisions
+
+
 def report(comments: list[dict], decisions: list[dict]) -> tuple[str, str, str]:
     """(markdown for the repo, Telegram HTML or "" when there is nothing worth a message, report path)."""
     now = datetime.now(IST)
@@ -93,14 +105,12 @@ def report(comments: list[dict], decisions: list[dict]) -> tuple[str, str, str]:
                    f"  {c.get('video', '')}"]
     if groups["reply"]:
         md += ["", f"### Replied automatically ({len(groups['reply'])})", ""]
-        tg += ["", f"<b>Replied ({len(groups['reply'])})</b>"]
         for c, d in groups["reply"]:
             md += [f"- **{c.get('author')}**: \"{c.get('comment')}\" → \"{d['reply']}\""]
-            tg += [f"• {html.escape(c.get('author', ''))}: {html.escape(d['reply'])[:200]}"]
     if groups["skip"]:
         md += ["", f"### Skipped ({len(groups['skip'])})", ""]
         md += [f"- {c.get('author')}: {d['reason']}" for c, d in groups["skip"]]
-    text = "\n".join(tg) if (groups["flag"] or groups["reply"]) else ""
+    text = "\n".join(tg) if groups["flag"] else ""
     return "\n".join(md) + "\n", text, f"reports/{now:%Y-%m-%d}-comments.md"
 
 
@@ -123,7 +133,7 @@ def main() -> None:
         print("no comments")
         return
     try:
-        decisions = decide(comments)
+        decisions = post_flags(decide(comments))
     except Exception as e:  # noqa: BLE001 - Claude and the fallback both down: hand every comment to the owner
         print(f"no model answered: {e}", file=sys.stderr)
         decisions = [{"comment_id": c["comment_id"], "action": "flag", "reply": "",
