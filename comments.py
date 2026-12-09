@@ -38,6 +38,11 @@ For every comment choose one action:
   are unsure how to answer. These go to the owner.
 - "skip": spam, scams, links, bots, gibberish, abuse, or comments that need no answer.
 
+Some comments are follow-ups in a thread where the channel already answered (or replies under the channel's own
+comment): "earlier in the thread" shows what was said. Answer the newest message in that context, starting with
+@<author>, and do not repeat the earlier reply. Several lines in one comment are several unanswered messages in the
+same thread: answer them together in one reply.
+
 For every comment also give: reason (one short line), english (the comment in English if it is not English, else ""),
 and for "flag" a suggested reply the owner could approve (in "reply"). Return one decision per comment."""
 
@@ -59,7 +64,8 @@ def load_comments() -> list[dict]:
 
 def decide(comments: list[dict]) -> list[dict]:
     lines = [f"- comment_id: {c['comment_id']}\n  video: {c.get('video', '')}\n  author: {c.get('author', '')}\n"
-             f"  comment: {c.get('comment', '')}" for c in comments]
+             f"  comment: {c.get('comment', '')}"
+             + (f"\n  earlier in the thread: {c['thread']}" if c.get("thread") else "") for c in comments]
     data, _ = p.claude_json(SYSTEM, "New comments:\n" + "\n".join(lines), SCHEMA, "comments", p.MODEL, think=False)
     by_id = {d["comment_id"]: d for d in data.get("decisions", [])}
     return [by_id.get(c["comment_id"]) or {"comment_id": c["comment_id"], "action": "flag", "reply": "",
