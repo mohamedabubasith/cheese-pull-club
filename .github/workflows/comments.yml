@@ -1,0 +1,54 @@
+name: comments
+run-name: "comments ${{ inputs.job_id }}"
+
+# Backup for the hourly Claude task "Map The News + Cheese Pull Club: reply to comments". n8n "Other channels
+# comments: backup (OpenCode)" starts this with YouTube comments still unanswered after 75 minutes. comments.py decides
+# with Claude, or the free OpenCode model when Claude is unavailable; n8n fetches the decisions artifact,
+# queues the replies and tells Abu on Telegram.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id: { description: "job id (names the run and its artifact)", required: true, type: string }
+      data:
+        description: "New comments, base64 JSON (they are public comments)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: comments
+  cancel-in-progress: false
+
+jobs:
+  answer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-claude-${{ runner.os }}
+      - name: Claude Code and OpenCode
+        run: npm install -g @anthropic-ai/claude-code opencode-ai@1.19.6 >/dev/null 2>&1
+      - name: Answer
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          COMMENTS_B64: ${{ inputs.data }}
+        run: python3 comments.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.job_id }}-decisions
+          path: out/decisions.json
+          retention-days: 7
+      - name: Save the report
+        run: |
+          git config user.name "Claude"
+          git config user.email "noreply@anthropic.com"
+          git add reports
+          git diff --cached --quiet && exit 0
+          git commit -q -m "Comments report (backup) $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
