@@ -30,6 +30,10 @@ Track subscribers, views per video and watch time every week, and steer toward w
 - Comments (YouTube): n8n "Other channels comments: fetch new (read-only)" lists new comments; Claude decides and
   writes rows (channel `cpc`) into the n8n table channel_replies; n8n "Other channels comments: send queued replies"
   posts them every 2 minutes. Hourly Claude task "Map The News + Cheese Pull Club: reply to comments".
+  Backup (9 Dec 2026): n8n "Other channels comments: backup (OpenCode)" checks every 15 minutes; comments with no
+  channel reply and no channel_replies row 75 minutes after posting (the Claude task did not run) go to
+  `.github/workflows/comments.yml` (`comments.py`: Claude, else the free OpenCode model). n8n collects the decisions
+  artifact every 5 minutes, adds the rows (result starts "backup:") and sends Abu the summary on Telegram.
 
 ## Reports
 
