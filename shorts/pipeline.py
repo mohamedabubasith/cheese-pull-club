@@ -366,7 +366,8 @@ def claude_json(system: str, prompt: str, schema: dict, step: str, model: str = 
             }
             return data, usage
         last = "Claude did not return JSON"
-    raise StepError(f"Claude ({step}) failed: {last}")
+    print(f"Claude ({step}) failed ({last[:120]}); trying the free fallback", flush=True)
+    return opencode_json(rebrand(system), prompt, schema, step)
 
 
 def _library_block(related: list[dict]) -> str:
