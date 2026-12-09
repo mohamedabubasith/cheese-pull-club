@@ -12,7 +12,7 @@ on:
       file_id: { description: "Telegram file id of the clip Abu sent", required: true, type: string }
       message_id: { description: "Telegram message id, set for clips over 20 MB (fetched with tg_fetch.py)", required: false, type: string, default: "" }
 permissions:
-  contents: write  # to delete the clip from the crave-inbox branch
+  contents: write  # to delete the clip from the crave-inbox branch and log its fingerprint in clips.jsonl
 jobs:
   clip:
     runs-on: ubuntu-24.04
@@ -60,6 +60,19 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: python3 crave.py in/clip.mp4 "job/$JOB"
+      - name: Save the clip's fingerprint (clips.jsonl), so the same clip is never posted twice
+        run: |
+          line=$(git diff --no-color -U0 -- channels/cravelab/clips.jsonl | sed -n 's/^+{/{/p' | tail -1)
+          [ -n "$line" ] || exit 0
+          git config user.name "github-actions[bot]"; git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git checkout -q -- channels/cravelab/clips.jsonl 2>/dev/null; git pull -q --rebase origin main
+            printf '%s\n' "$line" >> channels/cravelab/clips.jsonl
+            git add channels/cravelab/clips.jsonl
+            git commit -qm "Log clip fingerprint $JOB" && git push -q origin HEAD:main && exit 0
+            git reset -q --hard origin/main; sleep 5
+          done
+          echo "could not save the fingerprint (not fatal)"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.job_id }}-video

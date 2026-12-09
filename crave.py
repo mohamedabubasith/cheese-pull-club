@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from shorts import pipeline as p
@@ -48,6 +49,49 @@ def size(video: Path) -> tuple[int, int, float]:
     w, h, d = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
                   "-of", "csv=p=0:s=,", str(video)).replace("\n", ",").strip(",").split(",")[:3]
     return int(w), int(h), float(d)
+
+
+CLIPS = ROOT / "channels/cravelab/clips.jsonl"  # every clip's fingerprint (crave.yml commits it)
+POSTED = ROOT / "channels/cravelab/posted.jsonl"
+
+
+def fingerprint(video: Path, n: int = 8) -> list[str]:
+    """n frames spread over the clip, each as a 64-bit difference hash (9x8 grey): the same clip re-sent, re-encoded by
+    Telegram, upscaled or with its corner logo covered gives nearly the same hashes; another clip does not."""
+    _, _, d = size(video)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", f"fps={n / max(d, 0.5):.4f},scale=9:8:flags=area,format=gray",
+                          "-frames:v", str(n), "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+    out = []
+    for i in range(len(raw) // 72):
+        px = raw[i * 72:(i + 1) * 72]
+        out.append(f"{sum(1 << k for k in range(64) if px[k // 8 * 9 + k % 8] < px[k // 8 * 9 + k % 8 + 1]):016x}")
+    return out
+
+
+def same_clip(a: list[str], b: list[str]) -> bool:
+    """Same clip: the frames' hashes differ by 14 bits or fewer of 64 on average."""
+    if not a or not b:
+        return False
+    k = min(len(a), len(b))
+    return sum(bin(int(x, 16) ^ int(y, 16)).count("1") for x, y in zip(a[:k], b[:k])) / k <= 14  # measured: re-encode 1, 0.4 s trim 9, different clips 28-35
+
+
+def posted_twin(fp: list[str], job: str) -> str:
+    """Why this clip must not be posted: the same clip was posted before, or sent in the last 6 hours (still on its
+    way). "" when it is new."""
+    posted = {r.get("job"): r for r in (json.loads(x) for x in POSTED.read_text().splitlines() if x.strip())} if POSTED.exists() else {}
+    ist = timezone(timedelta(hours=5, minutes=30))  # job ids carry IST time
+    recent = (datetime.now(ist) - timedelta(hours=6)).strftime("%Y%m%d-%H%M%S")
+    for line in CLIPS.read_text().splitlines() if CLIPS.exists() else []:
+        c = json.loads(line) if line.strip() else {}
+        if c.get("job") == job or not same_clip(fp, c.get("fp", [])):
+            continue
+        if c.get("job") in posted:
+            r = posted[c["job"]]
+            return f"this clip was already posted on {r.get('date')}: {r.get('title')} {r.get('youtube', '')}".strip()
+        if c.get("job", "")[3:] >= recent:
+            return f"the same clip was sent a moment ago (job {c['job']}); only one copy is posted"
+    return ""
 
 
 def corner_box(name: str, w: int, h: int) -> tuple[int, int, int, int]:
@@ -199,6 +243,10 @@ def clean(video: Path, job: Path, logo: dict, dims: dict) -> str:
 def main(video: Path, job: Path) -> dict:
     job.mkdir(parents=True, exist_ok=True)
     cfg = json.loads((ROOT / "channels/cravelab/config.json").read_text())
+    fp = fingerprint(video)
+    twin = posted_twin(fp, job.name)  # a fixed check (no model): the same clip is never posted twice
+    with CLIPS.open("a") as f:
+        f.write(json.dumps({"job": job.name, "fp": fp}) + "\n")
     with tempfile.TemporaryDirectory(prefix="crave-") as tmp:
         ans, dims = look(video, Path(tmp))
     note = clean(video, job, ans["logo"], dims)
@@ -208,6 +256,8 @@ def main(video: Path, job: Path) -> dict:
     meta = {"title": ans["title"].strip()[:100], "description": desc[:4900], "tags": ans["tags"][:20],
             "category_id": cfg["category_id"], "synthetic": True, "lang": "en"}
     qa = check(job, ans, note)
+    if twin:
+        qa = {"verdict": "major", "summary": f"Not posted: {twin}.", "problems": [twin]}
     result = {"channel": "cravelab", "job": job.name, "topic": ans["food"], "meta": meta, "qa": qa,
               "upload": bool(cfg.get("upload")) and qa.get("verdict") in ("ok", "minor")}
     (job / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1))

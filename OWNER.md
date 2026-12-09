@@ -27,6 +27,10 @@ Track subscribers, views per video and watch time every week, and steer toward w
   the clip and posts it by itself 15 minutes later when the check passed (config `"upload": true`), unless he taps
   Drop (state in the n8n table cpc_uploads); Upload posts at once. Posts carry YouTube's AI-made flag and "Made with
   AI." in the description, then `posted.yml` logs them in `channels/cravelab/posted.jsonl`.
+- The same clip is never posted twice (Abu, 9 Dec 2026). `crave.py` fingerprints every clip (8 frames, 64-bit hashes;
+  a Telegram re-encode, upscale or covered logo still matches) into `channels/cravelab/clips.jsonl` (crave.yml commits
+  it). A clip matching a posted one, or one sent in the last 6 hours, is held back ("major", with the posted video's
+  date and link). A fixed check, no model. Only Abu tapping Upload can still post it.
 - Comments (YouTube): n8n "Other channels comments: fetch new (read-only)" lists new comments; Claude decides and
   writes rows (channel `cpc`) into the n8n table channel_replies; n8n "Other channels comments: send queued replies"
   posts them every 2 minutes. Hourly Claude task "Map The News + Cheese Pull Club: reply to comments".
