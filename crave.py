@@ -4,7 +4,8 @@
 
 Claude looks at frames of the clip: where the AI tool's corner logo is, what the food is, and the upload details in
 Cheese Pull Club's style (channels/cravelab/style.md). ffmpeg covers the logo (delogo) and upscales a clip under full HD to 1080 px on its short side
-(lanczos + light sharpen). Writes JOB_DIR/video.mp4 (cleaned),
+(lanczos + light sharpen); a bigger clip (4K) keeps its own size. Writes JOB_DIR/video.mp4 (cleaned, for YouTube),
+JOB_DIR/preview.mp4 (a 1080p copy for the Telegram bot, only when the clip is over full HD or 45 MB),
 JOB_DIR/check.jpg (the logo corner before and after) and JOB_DIR/result.json in the same shape channel.py writes, so
 the n8n bot can upload it. Claude then checks the finished clip (check): ok or minor posts by itself 15 minutes
 after the bot shows it (unless Abu taps Drop); major is held back.
@@ -189,6 +190,17 @@ def check(job: Path, ans: dict, note: str) -> dict:
     return r
 
 
+PREVIEW_MAX = 45e6  # bytes; Telegram's Bot API refuses to send a video over 50 MB
+UPLOAD_MAX = 80e6  # bytes; n8n (1.8 GB server) carries the file to YouTube, so keep it well under its free memory
+
+
+def video_rate(w: int, h: int, d: float) -> float:
+    """Bitrate cap in Mbit/s: 6 for full HD, grown with the picture (4K gets ~4x) so a 4K clip keeps its detail,
+    but never so high that the file passes UPLOAD_MAX."""
+    hd = max(2.5, min(6.0, 80 / max(d, 1)))
+    return max(hd, min(6.0 * max(1.0, w * h / (1080 * 1920)), UPLOAD_MAX * 8 / 1e6 / max(d, 1)))
+
+
 def upscale(w: int, h: int) -> tuple[str, str]:
     """ffmpeg filters that bring the clip up to full HD (1080 on its short side) with a light sharpen; empty when it
     is already that big. Returns (filters, what was done)."""
@@ -221,16 +233,24 @@ def clean(video: Path, job: Path, logo: dict, dims: dict) -> str:
     if up:
         filters.append(up)
         notes.append(up_note)
-    rate = max(2.5, min(6.0, 80 / max(dims["d"], 1)))  # Mbit/s
+    rate = video_rate(w, h, dims["d"])
     if not filters:
         run("ffmpeg", "-v", "error", "-y", "-i", str(video), "-c", "copy", "-movflags", "+faststart", str(out))
-        return "; ".join(notes + ["the clip is unchanged"])
-    run("ffmpeg", "-v", "error", "-y", "-i", str(video), "-vf", ",".join(filters),
-        # capped bitrate: n8n ran out of memory on a 17 MB upload (reports/2026-12-04-videos.md), so keep it ~10 MB at most
-        "-c:v", "libx264", "-crf", "18", "-maxrate", f"{rate:.1f}M", "-bufsize", f"{2 * rate:.1f}M", "-preset", "slow",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "copy",
-        "-movflags", "+faststart", str(out))
+        notes.append("the clip is unchanged")
+    else:
+        run("ffmpeg", "-v", "error", "-y", "-i", str(video), "-vf", ",".join(filters),
+            "-c:v", "libx264", "-crf", "18", "-maxrate", f"{rate:.1f}M", "-bufsize", f"{2 * rate:.1f}M", "-preset", "slow",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "copy",
+            "-movflags", "+faststart", str(out))
+    if min(w, h) > 1080 or out.stat().st_size > PREVIEW_MAX:
+        # Telegram bots cannot send a video over 50 MB: the bot shows Abu this 1080p copy; YouTube gets video.mp4
+        tw, th = (1080, -2) if w <= h else (-2, 1080)
+        run("ffmpeg", "-v", "error", "-y", "-i", str(out), "-vf", f"scale={tw}:{th}:flags=lanczos",
+            "-c:v", "libx264", "-crf", "20", "-maxrate", "5M", "-bufsize", "10M", "-preset", "fast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(job / "preview.mp4"))
+    if not filters:
+        return "; ".join(notes)
     if found:  # before and after of that corner, for a look (the cleaned clip scaled back to the original size)
         cx, cy, cw, chh = corner_box(name, w, h)
         t = f"{dims['d'] * 0.5:.2f}"

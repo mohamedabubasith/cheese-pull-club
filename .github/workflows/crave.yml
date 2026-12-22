@@ -79,6 +79,12 @@ jobs:
           path: job/${{ inputs.job_id }}/video.mp4
           retention-days: 30
       - uses: actions/upload-artifact@v4
+        if: hashFiles(format('job/{0}/preview.mp4', inputs.job_id)) != ''
+        with:  # 1080p copy the bot shows Abu (Telegram bots cannot send a video over 50 MB); YouTube gets -video
+          name: ${{ inputs.job_id }}-preview
+          path: job/${{ inputs.job_id }}/preview.mp4
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.job_id }}-result
           path: job/${{ inputs.job_id }}/result.json
